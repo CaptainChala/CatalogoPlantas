@@ -103,3 +103,6 @@ REST_FRAMEWORK = {
     # Frena a quien intente adivinar la contraseña.
     "DEFAULT_THROTTLE_RATES": {"login": "10/min"},
 }
+
+# Key de my.plantnet.org para sugerir el nombre de una planta por foto. Sin key, /api/identify/ responde 503.
+PLANTNET_API_KEY = os.environ.get("PLANTNET_API_KEY", "")

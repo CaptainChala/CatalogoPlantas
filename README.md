@@ -54,6 +54,7 @@ frontend/src/
 - **Seguro por defecto:** el permiso global de DRF es `IsAdminUser`; el catálogo abre lectura explícitamente con `AllowAny`. El login acepta solo staff y 10 intentos por minuto.
 - **Precio como entero:** CLP no tiene decimales; nunca `float` para plata.
 - **Config por entorno:** `DJANGO_SECRET_KEY` es obligatoria fuera de debug; Postgres si existe `POSTGRES_DB`.
+- **Reconocer plantas sin costo:** `/api/identify/` consulta [Pl@ntNet](https://my.plantnet.org) (gratis hasta 500 fotos al día) con `PLANTNET_API_KEY`. La key vive solo en el servidor, nunca en la app, y la foto sale sin EXIF.
 - **Sin CORS en dev:** el proxy de Vite manda `/api` y `/media` al back.
 
 ## API
@@ -64,6 +65,7 @@ frontend/src/
 | `POST /api/login/` | Staff | Entrega el token |
 | `POST /api/plants/` · `PATCH`/`DELETE /api/plants/<id>/` | Staff | Administrar |
 | `POST /api/photos/` (multipart `plant` + `image`) · `DELETE /api/photos/<id>/` | Staff | Fotos |
+| `POST /api/identify/` (multipart `image`) | Staff | Sugiere el nombre de la planta de la foto |
 
 ## Próximos pasos
 
