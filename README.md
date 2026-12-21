@@ -5,7 +5,7 @@ La app móvil, desde donde se administra el catálogo, está en el repo `Plantas
 
 | Capa | Tecnología |
 |---|---|
-| Back | Django 5.2, Django REST Framework, Pillow, PostgreSQL (SQLite en local) |
+| Back | Django 5.2, Django REST Framework, Pillow, SQLite (PostgreSQL si existe `POSTGRES_DB`) |
 | Front | React 19 + TypeScript, Vite, TanStack Query, Vitest |
 | CI | GitHub Actions: tests back contra Postgres real, lint + tests + build front |
 
@@ -66,6 +66,15 @@ frontend/src/
 | `POST /api/plants/` · `PATCH`/`DELETE /api/plants/<id>/` | Staff | Administrar |
 | `POST /api/photos/` (multipart `plant` + `image`) · `DELETE /api/photos/<id>/` | Staff | Fotos |
 | `POST /api/identify/` (multipart `image`) | Staff | Sugiere el nombre de la planta de la foto |
+
+## Producción
+
+Corre en PythonAnywhere (plan gratis) con SQLite y las fotos en `backend/media/`. Ninguno de los dos está en git, así que un deploy no los toca.
+
+- **Deploy:** en una consola de PythonAnywhere, `cd ~/CatalogoPlantas && git pull --ff-only origin main` y Reload en la pestaña Web. Si trae migraciones, primero un respaldo y después `workon plantas && cd backend && python manage.py migrate`.
+- **Respaldo semanal:** `bash backend/scripts/respaldo.sh` guarda la base y las fotos en `~/respaldos/prod-AAAA-MM-DD.tar.gz` y deja los 4 más nuevos. Se corre a mano una vez por semana y antes de cada migración, porque el plan gratis no tiene tareas programadas.
+- **Restaurar:** `cd ~/CatalogoPlantas/backend && tar xzf ~/respaldos/prod-AAAA-MM-DD.tar.gz` y Reload.
+- **Plan gratis:** la app se apaga si no se extiende cada mes con "Run until 1 month from today" en la pestaña Web.
 
 ## Próximos pasos
 
