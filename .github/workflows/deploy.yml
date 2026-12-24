@@ -1,0 +1,109 @@
+name: Deploy API a Cloud Run
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # Workload Identity Federation: no hay ninguna clave JSON guardada
+
+concurrency: deploy # dos deploys a la vez podrían migrar y desplegar intercalados
+
+env:
+  REGION: ${{ vars.GCP_REGION }}
+  REGISTRY: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/plantas
+  # La API, las migraciones y el respaldo leen la misma base. Supabase por el pooler de sesión
+  # (puerto 5432): pocas conexiones y sin las limitaciones del modo transacción.
+  # libpq verifica el servidor contra el certificado de Supabase, montado como archivo.
+  DB_ENV: >-
+    ^|^POSTGRES_DB=postgres|POSTGRES_HOST=${{ vars.SUPABASE_POOLER_HOST }}|POSTGRES_PORT=5432|POSTGRES_USER=${{ vars.SUPABASE_DB_USER }}|PGSSLMODE=verify-ca|PGSSLROOTCERT=/etc/supabase/ca.crt
+  DB_SECRETS: POSTGRES_PASSWORD=plantas-db-password:latest,/etc/supabase/ca.crt=plantas-db-ca:latest
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: verify
+    # Sin proyecto de Google configurado en las variables del repo no hay dónde desplegar.
+    if: vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Construir y subir la imagen de la API
+        working-directory: backend
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "${REGISTRY}/api:${GITHUB_SHA}" .
+          docker push "${REGISTRY}/api:${GITHUB_SHA}"
+
+      - name: Migraciones (Cloud Run Job)
+        run: |
+          gcloud run jobs deploy plantas-migrate \
+            --image="${REGISTRY}/api:${GITHUB_SHA}" \
+            --region="${REGION}" \
+            --service-account="${{ vars.RUNTIME_SA }}" \
+            --set-env-vars="${DB_ENV}" \
+            --set-secrets="${DB_SECRETS}" \
+            --command=python \
+            --args=manage.py,migrate,--noinput \
+            --max-retries=0 \
+            --quiet
+          gcloud run jobs execute plantas-migrate --region="${REGION}" --wait
+
+      # Una instancia con 8 hilos alcanza de sobra para el tráfico de la tienda, acota el costo
+      # y deja las conexiones a la base (una por hilo) bajo el límite del pooler de Supabase Free.
+      - name: Desplegar la API
+        run: |
+          gcloud run deploy plantas-api \
+            --image="${REGISTRY}/api:${GITHUB_SHA}" \
+            --region="${REGION}" \
+            --max-instances=1 \
+            --cpu-boost \
+            --service-account="${{ vars.RUNTIME_SA }}" \
+            --set-env-vars="${DB_ENV}|DJANGO_DEBUG=0|DJANGO_ALLOWED_HOSTS=${{ vars.API_HOST }}|DJANGO_BEHIND_HTTPS_PROXY=1|GS_BUCKET_NAME=${{ vars.MEDIA_BUCKET }}" \
+            --set-secrets="${DB_SECRETS},DJANGO_SECRET_KEY=plantas-django-secret-key:latest,PLANTNET_API_KEY=plantas-plantnet-key:latest" \
+            --allow-unauthenticated \
+            --quiet
+
+      - name: Probar la API desplegada
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors --max-time 30 --output /dev/null "https://${{ vars.API_HOST }}/api/plants/"
+
+      # Supabase Free no guarda respaldos: un job vuelca la base a Cloud Storage cada lunes
+      # (ver ops/db-backup). No bloquea: si falla, la API ya quedó desplegada.
+      - name: Respaldo semanal de la base
+        continue-on-error: true
+        run: |
+          docker build -t "${REGISTRY}/db-backup:${GITHUB_SHA}" ops/db-backup
+          docker push "${REGISTRY}/db-backup:${GITHUB_SHA}"
+          gcloud run jobs deploy plantas-db-backup \
+            --image="${REGISTRY}/db-backup:${GITHUB_SHA}" \
+            --region="${REGION}" \
+            --service-account="${{ vars.RUNTIME_SA }}" \
+            --set-env-vars="${DB_ENV}|BACKUP_BUCKET=${{ vars.BACKUP_BUCKET }}" \
+            --set-secrets="${DB_SECRETS}" \
+            --max-retries=2 \
+            --task-timeout=15m \
+            --quiet
+          JOB_URI="https://run.googleapis.com/v2/projects/${{ vars.GCP_PROJECT_ID }}/locations/${REGION}/jobs/plantas-db-backup:run"
+          # Lunes 12:00 UTC (09:00 en Chile). "create" la primera vez, "update" en los deploys siguientes.
+          for action in create update; do
+            gcloud scheduler jobs "$action" http plantas-db-backup \
+              --location="${REGION}" \
+              --schedule="0 12 * * 1" \
+              --uri="${JOB_URI}" \
+              --http-method=POST \
+              --oauth-service-account-email="${{ vars.RUNTIME_SA }}" \
+              --format=none \
+              --quiet && break
+          done

@@ -1,0 +1,8 @@
+# Datos locales: nunca dentro de la imagen.
+db.sqlite3
+media/
+staticfiles/
+.env
+.venv/
+__pycache__/
+*.pyc
