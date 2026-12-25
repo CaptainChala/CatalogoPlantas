@@ -21,15 +21,3 @@ jobs:
       - run: python manage.py test
       # La misma imagen que despliega deploy.yml: si no construye, que falle aquí y no en el deploy.
       - run: docker build -t plantas-api .
-
-  frontend:
-    runs-on: ubuntu-latest
-    defaults: { run: { working-directory: frontend } }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
-      - run: npm ci
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build

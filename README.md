@@ -1,34 +1,26 @@
 # Catálogo de plantas
 
-Catálogo web para la tienda de plantas de mi mamá: ella sube plantas con fotos y los clientes consultan por WhatsApp.
-La app móvil, desde donde se administra el catálogo, está en el repo `PlantasMobile` y usa esta misma API.
+API del catálogo de la tienda de plantas de mi mamá: ella sube plantas con fotos y los clientes consultan por WhatsApp.
+El catálogo y su administración están en la app móvil del repo `PlantasMobile`, que usa esta API.
 
 | Capa | Tecnología |
 |---|---|
 | Back | Django 5.2, Django REST Framework, Pillow, SQLite (PostgreSQL si existe `POSTGRES_DB`) |
-| Front | React 19 + TypeScript, Vite, TanStack Query, Vitest |
 | Infra | Google Cloud Run (API), Supabase (Postgres), Cloud Storage (fotos y respaldos) |
-| CI/CD | GitHub Actions: tests back contra Postgres real e imagen Docker, lint + tests + build front, deploy a Cloud Run |
+| CI/CD | GitHub Actions: tests contra Postgres real e imagen Docker, deploy a Cloud Run |
 
 ## Correr en local
 
 ```bash
-# Back (terminal 1)
 cd backend
 python -m venv .venv && .venv\Scripts\activate   # Windows
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py createsuperuser                 # usuario administrador
 python manage.py runserver                       # http://localhost:8000/admin
-
-# Front (terminal 2)
-cd frontend
-npm install
-cp .env.example .env                             # número de WhatsApp de la tienda
-npm run dev                                      # http://localhost:5173
 ```
 
-Tests: `python manage.py test` (back) · `npm test` (front).
+Tests: `python manage.py test`.
 
 ## Estructura
 
@@ -41,10 +33,6 @@ backend/plants/
   serializers.py  forma del JSON
   views.py        solo HTTP: permisos + qué selector usar; login con token
   admin.py        panel de administración con vista previa de fotos
-frontend/src/
-  api/plants.ts   tipos + fábrica de queries (key y fetch juntos)
-  lib/format.ts   precio CLP y link de WhatsApp (funciones puras, testeadas)
-  components/     PlantCard
 ```
 
 ## Decisiones
@@ -56,7 +44,6 @@ frontend/src/
 - **Precio como entero:** CLP no tiene decimales; nunca `float` para plata.
 - **Config por entorno:** `DJANGO_SECRET_KEY` es obligatoria fuera de debug; Postgres si existe `POSTGRES_DB`.
 - **Reconocer plantas sin costo:** `/api/identify/` consulta [Pl@ntNet](https://my.plantnet.org) (gratis hasta 500 fotos al día) con `PLANTNET_API_KEY`. La key vive solo en el servidor, nunca en la app, y la foto sale sin EXIF.
-- **Sin CORS en dev:** el proxy de Vite manda `/api` y `/media` al back.
 
 ## API
 
@@ -82,5 +69,4 @@ La API corre en **Google Cloud Run**, con la base en **Supabase** (Postgres) y l
 ## Próximos pasos
 
 - Filtros por nombre y disponibilidad, y categorías (interior, exterior, suculentas).
-- Página de detalle con galería.
 - Miniaturas para que la lista cargue más rápido en el celular.
