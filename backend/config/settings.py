@@ -29,6 +29,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # En Cloud Run no hay servidor de estáticos delante: los CSS del admin los sirve Django.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -57,6 +59,7 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 # Postgres si hay POSTGRES_DB (Docker/CI/prod); SQLite para desarrollo rápido.
+# El SSL contra Supabase lo leen libpq de PGSSLMODE y PGSSLROOTCERT, sin código acá.
 if os.environ.get("POSTGRES_DB"):
     DATABASES = {
         "default": {
@@ -87,6 +90,15 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Cloud Run borra su disco en cada deploy: con GS_BUCKET_NAME las fotos van a un bucket de lectura pública.
+if os.environ.get("GS_BUCKET_NAME"):
+    STORAGES = {
+        "default": {"BACKEND": "storages.backends.gcloud.GoogleCloudStorage"},
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }
+    GS_BUCKET_NAME = os.environ["GS_BUCKET_NAME"]
+    GS_QUERYSTRING_AUTH = False  # URLs fijas: una firmada caduca y la app la tiene en caché
 
 # Fotos de celular pesan 3-6 MB; el límite real está en plants/validators.py.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024

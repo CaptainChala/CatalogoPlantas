@@ -2,3 +2,7 @@ Django==5.2.6
 djangorestframework==3.16.1
 pillow==13.0.0
 psycopg[binary]>=3.2,<4
+# Producción en Cloud Run: servidor, estáticos del admin y fotos en Cloud Storage.
+gunicorn==27.0.1
+whitenoise==6.12.0
+django-storages[google]==1.14.6
