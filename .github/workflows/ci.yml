@@ -1,5 +1,5 @@
 name: CI
-on: [push, pull_request]
+on: [push, pull_request, workflow_call]
 
 jobs:
   backend:
@@ -19,6 +19,8 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py test
+      # La misma imagen que despliega deploy.yml: si no construye, que falle aquí y no en el deploy.
+      - run: docker build -t plantas-api .
 
   frontend:
     runs-on: ubuntu-latest

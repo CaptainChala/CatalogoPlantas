@@ -7,7 +7,8 @@ La app móvil, desde donde se administra el catálogo, está en el repo `Plantas
 |---|---|
 | Back | Django 5.2, Django REST Framework, Pillow, SQLite (PostgreSQL si existe `POSTGRES_DB`) |
 | Front | React 19 + TypeScript, Vite, TanStack Query, Vitest |
-| CI | GitHub Actions: tests back contra Postgres real, lint + tests + build front |
+| Infra | Google Cloud Run (API), Supabase (Postgres), Cloud Storage (fotos y respaldos) |
+| CI/CD | GitHub Actions: tests back contra Postgres real e imagen Docker, lint + tests + build front, deploy a Cloud Run |
 
 ## Correr en local
 
@@ -69,16 +70,17 @@ frontend/src/
 
 ## Producción
 
-Corre en PythonAnywhere (plan gratis) con SQLite y las fotos en `backend/media/`. Ninguno de los dos está en git, así que un deploy no los toca.
+La API corre en **Google Cloud Run**, con la base en **Supabase** (Postgres) y las fotos en un bucket público de **Cloud Storage**. La configuración llega por variables de entorno y las claves desde Secret Manager.
 
-- **Deploy:** en una consola de PythonAnywhere, `cd ~/CatalogoPlantas && git pull --ff-only origin main` y Reload en la pestaña Web. Si trae migraciones, primero un respaldo y después `workon plantas && cd backend && python manage.py migrate`.
-- **Respaldo semanal:** `bash backend/scripts/respaldo.sh` guarda la base y las fotos en `~/respaldos/prod-AAAA-MM-DD.tar.gz` y deja los 4 más nuevos. Se corre a mano una vez por semana y antes de cada migración, porque el plan gratis no tiene tareas programadas.
-- **Restaurar:** `cd ~/CatalogoPlantas/backend && tar xzf ~/respaldos/prod-AAAA-MM-DD.tar.gz` y Reload.
-- **Plan gratis:** la app se apaga si no se extiende cada mes con "Run until 1 month from today" en la pestaña Web.
+- **Deploy:** cada push a `main` corre el CI y, si pasa, [`deploy.yml`](.github/workflows/deploy.yml) construye la imagen, aplica las migraciones en un Cloud Run Job, despliega y prueba `/api/plants/`. GitHub entra a Google con Workload Identity Federation, sin claves guardadas. Si el repo no tiene la variable `GCP_PROJECT_ID`, no despliega.
+- **Base:** Supabase por el pooler de sesión, con el SSL verificado contra su certificado (`PGSSLMODE=verify-ca` y `PGSSLROOTCERT`, que libpq lee solo).
+- **Fotos:** con `GS_BUCKET_NAME` van a Cloud Storage, porque Cloud Run borra su disco en cada deploy. Sin esa variable quedan en `backend/media/`.
+- **Respaldo semanal:** Supabase Free no guarda respaldos. Un Cloud Run Job ([`ops/db-backup`](ops/db-backup)) vuelca la base a Cloud Storage cada lunes y el bucket borra los de más de 8 semanas. Para restaurar: `pg_restore --no-owner --no-acl --clean --if-exists -d "<url>" plantas-<fecha>.dump`.
+- **Una instancia con 8 hilos:** alcanza para el tráfico de la tienda, acota el costo y deja las conexiones a la base bajo el límite del pooler de Supabase Free.
+- **Antes estaba en PythonAnywhere** (plan gratis, SQLite). Ahí las escrituras llegaron a tardar entre 15 y 50 segundos y el plan gratis no permite conectarse a una base externa. `backend/scripts/respaldo.sh` respalda esa instalación mientras siga encendida.
 
 ## Próximos pasos
 
 - Filtros por nombre y disponibilidad, y categorías (interior, exterior, suculentas).
 - Página de detalle con galería.
 - Miniaturas para que la lista cargue más rápido en el celular.
-- Dockerfile del back y deploy con Postgres y fotos en S3.
